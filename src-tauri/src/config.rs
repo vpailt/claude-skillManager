@@ -267,6 +267,11 @@ pub struct UiPrefs {
     pub notify_warning: bool,
     #[serde(default = "default_true")]
     pub notify_error: bool,
+    /// Announce a PR newly waiting for *your* merge (`review_poller`). Governs
+    /// the in-app toast as well as the native one, so it is not one of the
+    /// per-kind flags above; off also stops the background pass behind it.
+    #[serde(default = "default_true")]
+    pub notify_pr_review: bool,
     /// Look for a new SkillManager release in the background and, when the
     /// release ships a portable binary, swap it in place (see `app_updater`).
     /// Off means the user drives updates from the Settings page.
@@ -324,6 +329,7 @@ impl Default for UiPrefs {
             notify_info: true,
             notify_warning: true,
             notify_error: true,
+            notify_pr_review: true,
             auto_update_enabled: true,
             auto_update_interval_hours: default_update_interval_hours(),
             catalog_poll_enabled: true,
@@ -404,6 +410,7 @@ const PROP_UI_NOTIFY_SUCCESS: &str = "ui.notifications.native.success";
 const PROP_UI_NOTIFY_INFO: &str = "ui.notifications.native.info";
 const PROP_UI_NOTIFY_WARNING: &str = "ui.notifications.native.warning";
 const PROP_UI_NOTIFY_ERROR: &str = "ui.notifications.native.error";
+const PROP_UI_NOTIFY_PR_REVIEW: &str = "ui.notifications.pr.review";
 const PROP_UPDATE_AUTO: &str = "update.auto.enabled";
 const PROP_UPDATE_INTERVAL: &str = "update.auto.interval.hours";
 const PROP_CATALOG_POLL: &str = "catalog.poll.enabled";
@@ -448,6 +455,7 @@ fn settings_from_properties_and_marketplaces(
             notify_info: props.get_bool(PROP_UI_NOTIFY_INFO, true),
             notify_warning: props.get_bool(PROP_UI_NOTIFY_WARNING, true),
             notify_error: props.get_bool(PROP_UI_NOTIFY_ERROR, true),
+            notify_pr_review: props.get_bool(PROP_UI_NOTIFY_PR_REVIEW, true),
             auto_update_enabled: props.get_bool(PROP_UPDATE_AUTO, true),
             auto_update_interval_hours: props
                 .get_u32(PROP_UPDATE_INTERVAL, default_update_interval_hours()),
@@ -474,6 +482,7 @@ fn settings_to_properties(s: &Settings) -> Properties {
     p.set_bool(PROP_UI_NOTIFY_INFO, s.ui.notify_info);
     p.set_bool(PROP_UI_NOTIFY_WARNING, s.ui.notify_warning);
     p.set_bool(PROP_UI_NOTIFY_ERROR, s.ui.notify_error);
+    p.set_bool(PROP_UI_NOTIFY_PR_REVIEW, s.ui.notify_pr_review);
     p.set_bool(PROP_UPDATE_AUTO, s.ui.auto_update_enabled);
     p.set_u32(PROP_UPDATE_INTERVAL, s.ui.auto_update_interval_hours);
     p.set_bool(PROP_CATALOG_POLL, s.ui.catalog_poll_enabled);

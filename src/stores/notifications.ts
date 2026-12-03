@@ -199,8 +199,13 @@ export const useNotifications = create<State>((set, get) => ({
             body: it.body ?? undefined,
             createdAt: it.createdAt,
           }));
+        // Sorted rather than appended: hydrate also runs mid-session, when the
+        // backend recorded an entry for a hidden window, and that entry is
+        // newer than what the store already holds.
         return {
-          history: [...s.history, ...restored].slice(0, HISTORY_MAX),
+          history: [...s.history, ...restored]
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, HISTORY_MAX),
         };
       });
     } catch (e) {

@@ -72,7 +72,8 @@ exactly the uninstall/reinstall experience the in-place path exists to avoid.
 Defaults that ship by default (changed from the originals): PR-status polling
 (`polling.enabled`) is ON; adding a marketplace (the AddMarketplaceDialog) sets both
 `autoUpdate` and `track_prs` ON; and marketplace PR tracking also auto-enables on forge
-push rights (`can_push`) even when the `track_prs` flag is off.
+push rights (`can_push`) even when the `track_prs` flag is off. The review notice
+(`ui.notifications.pr.review`, see `review_poller.rs`) is ON too.
 
 ## Hard constraint: standalone .exe, no runtime deps
 
@@ -135,6 +136,9 @@ SkillManager/
 │   ├── notifications.json     ← the bell's notification history (50 max)
 │   ├── pr_history.json        ← rolling list of admin-opened PRs
 │   ├── pending_prs.json       ← PR drafts awaiting merge
+│   ├── pr_review_seen.json    ← PRs awaiting your merge already announced
+│   │                             (`review_poller.rs`), with the day each was
+│   │                             last seen
 │   ├── skill_baselines.json   ← per-skill-folder sync references (`skill_watch.rs`)
 │   ├── skill_new.json         ← skills created locally, not yet pushed
 │   ├── skill_deleted.json     ← skills deleted locally, removal not yet pushed
@@ -447,6 +451,29 @@ falling through published a release whose entire diff was a version bump.
   `pr-status-changed` and raising the native toast itself when no window was
   visible to show the in-app one. Re-reads settings each tick, so the Settings
   page's toggle/interval take effect without a restart.
+- `review_poller.rs` — "Nouvelle PR à valider": every 5 minutes, the PRs of
+  others that the user can **merge** (`collect_tracked_prs` in
+  `TrackMode::ReviewQueue`), diffed against `pr_review_seen.json`. Same split as
+  `pr_poller`: a visible window gets `pr-review-requested` and toasts in-app;
+  otherwise this thread raises the native toast **and** writes the bell's history
+  (`notification_history::add`), and the event's `announced` flag tells a
+  hidden-but-alive webview to re-read it rather than toast again. The first pass
+  with no record seeds silently, and only once it has something to record —
+  an offline first pass would otherwise write an empty set and the next, online
+  one announce every PR already open. An entry outlives its PR's absence by
+  30 days, so a repo unreachable for one pass does not get its PRs announced
+  twice. `ReviewQueue` ignores `track_prs` and lists a repo only when the user
+  can merge into its default branch: honouring the flag would list every plugin
+  repo of a large catalogue every few minutes, for no reviewer.
+  **"May merge" is `GitHubClient::can_merge`**, i.e. Gitea's own
+  `user_can_merge` on the base branch (merge whitelist and teams included). It
+  replaced a hybrid that read only the *approvals* whitelist and otherwise fell
+  back to push rights — which every contributor has, since PR branches are
+  pushed into the target repo — so the badge and "Demandes à valider" went to
+  everyone. It fails closed, and is not read through `get_json_cached` (nothing
+  says Gitea's ETag follows a whitelist change). GitHub keeps push rights.
+  `Marketplace::can_merge` carries the same answer for the marketplace repo,
+  next to `editable`.
 - `app_updater.rs` — self-update **in place**, and only on a user gesture:
   downloads the release's portable binary, renames the running `skillmanager.exe`
   into `<exe_dir>/update/` (Windows allows renaming a running image, never
@@ -962,7 +989,8 @@ are controls, and a control has the opposite requirement to a seam.
 - `serde` derives use `rename_all = "camelCase"` so the Rust → TS boundary doesn't need
   manual translation.
 - App-state files (`config.properties`, `logging.properties`, `marketplaces.json`,
-  `gitea.json`, `notifications.json`, `pr_history.json`, `pending_prs.json`, `skill_baselines.json`,
+  `gitea.json`, `notifications.json`, `pr_history.json`, `pending_prs.json`,
+  `pr_review_seen.json`, `skill_baselines.json`,
   `skill_new.json`, `skill_deleted.json`, `plugin_versions.json`,
   `usage_index.json`, `logs/`) sit under
   `<exe_dir>/`. Never write

@@ -202,7 +202,8 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
                     <TabRow icon={Radar} name="Suivi marketplace">
                       Les Pull Requests ouvertes sur les marketplaces que vous
                       surveillez et sur leurs plugins, séparées en{" "}
-                      <em>mes demandes</em> et <em>demandes à valider</em>. Pour
+                      <em>mes demandes</em> et <em>demandes à valider</em> (les
+                      PR d'autres que vous avez le droit de fusionner). Pour
                       proposer un changement, passez par l'onglet{" "}
                       <strong>Changements</strong>.
                     </TabRow>

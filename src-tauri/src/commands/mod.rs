@@ -527,6 +527,10 @@ pub(crate) fn sweep_scoped(
         // Editable flag = current token has push rights on the source repo.
         // Drives whether the Admin → Distant tab lists this marketplace.
         mp.editable = gh.can_push(&mp.source_repo);
+        // Merge right on the default branch — what makes someone a reviewer.
+        // Push rights cannot answer it (every contributor has them), and
+        // without push there is no merge right to ask about.
+        mp.can_merge = mp.editable && gh.can_merge(&mp.source_repo, "");
 
         // Merge remote-only skills for installed plugins with a github source.
         // Errors are non-fatal: we want the rest of the refresh to complete.
@@ -1941,7 +1945,7 @@ pub async fn pending_prs_remove(
 /// One open PR surfaced by the marketplace tracker. Unlike [`PRRecord`] (only
 /// PRs this app opened), these are *all* open PRs on a tracked marketplace's
 /// repo and its plugins' repos, regardless of author.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackedPr {
     pub marketplace_name: String,
@@ -1957,10 +1961,11 @@ pub struct TrackedPr {
     /// True when the PR's author is this client's authenticated user — drives
     /// the "Mes demandes" section. Forge-specific, computed per fetching client.
     pub mine: bool,
-    /// Whether the current user may approve this PR, per the hybrid policy in
-    /// [`GitHubClient::can_approve`] — drives the "Demandes à valider" section.
+    /// Whether the current user may merge this PR into its base branch, per
+    /// [`GitHubClient::can_merge`] — drives the "Demandes à valider" section,
+    /// the taskbar badge and the review toasts. Named for what the UI calls it.
     pub can_approve: bool,
-    /// PR target branch (`base.ref`); used to resolve the branch-protection rule.
+    /// PR target branch (`base.ref`); the branch whose merge right is checked.
     pub base_branch: String,
     pub created_at: String,
     pub provider: Provider,
@@ -2011,23 +2016,59 @@ fn tracked_pr_from_value(
 }
 
 /// Stamp `mine` / `can_approve` on a freshly-mapped [`TrackedPr`]. `login` is
-/// the fetching client's authenticated user (forge-specific); `approve_cache`
-/// memoizes the per-(repo, branch) approval decision so repeated PRs on the
+/// the fetching client's authenticated user (forge-specific); `merge_cache`
+/// memoizes the per-(forge, repo, branch) merge right so repeated PRs on the
 /// same branch don't re-query the forge.
 fn enrich_tracked_pr(
     pr: &mut TrackedPr,
     client: &GitHubClient,
     login: Option<&str>,
-    approve_cache: &mut std::collections::HashMap<String, bool>,
+    merge_cache: &mut std::collections::HashMap<String, bool>,
 ) {
     pr.mine = match login {
         Some(l) => !l.is_empty() && !pr.author.is_empty() && l.eq_ignore_ascii_case(&pr.author),
         None => false,
     };
-    let key = format!("{}@{}", pr.repo, pr.base_branch);
-    pr.can_approve = *approve_cache
+    pr.can_approve = cached_can_merge(client, &pr.repo, &pr.base_branch, merge_cache);
+}
+
+/// [`GitHubClient::can_merge`], memoized for one collection pass. Keyed on the
+/// forge too: two instances can host a repo under the same `owner/name`.
+fn cached_can_merge(
+    client: &GitHubClient,
+    repo: &str,
+    branch: &str,
+    cache: &mut std::collections::HashMap<String, bool>,
+) -> bool {
+    let key = format!("{}|{}@{}", client.base_url(), repo, branch);
+    *cache
         .entry(key)
-        .or_insert_with(|| client.can_approve(&pr.repo, &pr.base_branch, login.unwrap_or("")));
+        .or_insert_with(|| client.can_merge(repo, branch))
+}
+
+/// What a [`collect_tracked_prs`] pass is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackMode {
+    /// The "Suivi Marketplace" view and the dashboard: every repo you can push
+    /// to or flagged `track_prs`, keeping your own PRs and the ones you can
+    /// merge.
+    Display,
+    /// The background review pass (`review_poller`): only others' PRs you can
+    /// merge. A repo is not even listed unless you can merge into its default
+    /// branch, and `track_prs` is ignored — watching a repo grants no merge
+    /// right, and honouring the flag would have the poller list the PRs of
+    /// every plugin repo of a large catalogue every few minutes, for nothing.
+    ReviewQueue,
+}
+
+/// Open PRs on the tracked marketplaces and their plugins' repos — see
+/// [`collect_tracked_prs`] in [`TrackMode::Display`].
+///
+/// Runs the blocking forge calls inline (same pattern as `refresh_all`): it's a
+/// user-triggered fetch, not a hot path.
+#[tauri::command]
+pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr>> {
+    Ok(collect_tracked_prs(only, TrackMode::Display))
 }
 
 /// Fetch open PRs for every marketplace we maintain (forge push rights) or that
@@ -2035,13 +2076,12 @@ fn enrich_tracked_pr(
 /// of their plugins' source repos we can push to. Tracking thus turns itself on
 /// for the repos you maintain, no manual toggle needed; the `track_prs` flag
 /// stays a manual override for repos you don't own but still want to watch.
-/// Network-heavy and provider-aware; per-repo failures are logged and skipped,
-/// never fatal.
+/// [`TrackMode::ReviewQueue`] narrows all of that to the repos you can merge
+/// into. Network-heavy and provider-aware; per-repo failures are logged and
+/// skipped, never fatal.
 ///
-/// Runs the blocking forge calls inline (same pattern as `refresh_all`): it's a
-/// user-triggered fetch, not a hot path.
-#[tauri::command]
-pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr>> {
+/// Blocking: call it from a command or a worker thread, never the UI thread.
+pub fn collect_tracked_prs(only: Option<String>, mode: TrackMode) -> Vec<TrackedPr> {
     let s = config::load_settings();
     let mut out: Vec<TrackedPr> = Vec::new();
     // Avoid re-querying the same plugin repo twice within one marketplace.
@@ -2050,8 +2090,8 @@ pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr
     // once per instance instead of once per repo.
     let mut login_cache: std::collections::HashMap<String, Option<String>> =
         std::collections::HashMap::new();
-    // Per-(repo@branch) approval decision, shared across all PRs in this run.
-    let mut approve_cache: std::collections::HashMap<String, bool> =
+    // Per-(forge, repo@branch) merge right, shared across all PRs in this run.
+    let mut merge_cache: std::collections::HashMap<String, bool> =
         std::collections::HashMap::new();
 
     for cfg in &s.marketplaces {
@@ -2072,14 +2112,21 @@ pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr
             }
         };
 
-        // Auto-enable: track this marketplace when we can push to its repo (same
+        // Display: track this marketplace when we can push to its repo (same
         // `can_push` gate that drives `editable`), or when the user opted in via
-        // the `track_prs` override. Otherwise skip it entirely.
-        let track = cfg.track_prs || gh.can_push(&cfg.github_repo);
+        // the `track_prs` override. ReviewQueue: only when we can merge into it.
+        let track = match mode {
+            TrackMode::Display => cfg.track_prs || gh.can_push(&cfg.github_repo),
+            TrackMode::ReviewQueue => {
+                cached_can_merge(&gh, &cfg.github_repo, "", &mut merge_cache)
+            }
+        };
         if !track {
             tracing::debug!(
-                "track_marketplace_prs: skipping {} (no push rights, track_prs off)",
-                cfg.name
+                "track_marketplace_prs: skipping {} ({:?}: no rights, track_prs={})",
+                cfg.name,
+                mode,
+                cfg.track_prs
             );
             continue;
         }
@@ -2095,7 +2142,7 @@ pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr
                     if let Some(mut pr) = tracked_pr_from_value(
                         v, &cfg.name, "marketplace", "", &cfg.github_repo, cfg.provider, &cfg.base_url,
                     ) {
-                        enrich_tracked_pr(&mut pr, &gh, gh_login.as_deref(), &mut approve_cache);
+                        enrich_tracked_pr(&mut pr, &gh, gh_login.as_deref(), &mut merge_cache);
                         out.push(pr);
                     }
                 }
@@ -2131,10 +2178,16 @@ pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr
                     continue;
                 }
             };
-            if !(cfg.track_prs || pclient.can_push(&src.repo)) {
+            let track_plugin = match mode {
+                TrackMode::Display => cfg.track_prs || pclient.can_push(&src.repo),
+                TrackMode::ReviewQueue => {
+                    cached_can_merge(&pclient, &src.repo, "", &mut merge_cache)
+                }
+            };
+            if !track_plugin {
                 tracing::debug!(
-                    "track_marketplace_prs: skipping plugin {} ({}) — no push rights",
-                    p.name, src.repo
+                    "track_marketplace_prs: skipping plugin {} ({}) — no rights ({:?})",
+                    p.name, src.repo, mode
                 );
                 continue;
             }
@@ -2150,7 +2203,7 @@ pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr
                         if let Some(mut pr) = tracked_pr_from_value(
                             v, &cfg.name, "plugin", &p.name, &src.repo, provider, &base_url,
                         ) {
-                            enrich_tracked_pr(&mut pr, &pclient, p_login.as_deref(), &mut approve_cache);
+                            enrich_tracked_pr(&mut pr, &pclient, p_login.as_deref(), &mut merge_cache);
                             out.push(pr);
                         }
                     }
@@ -2162,12 +2215,15 @@ pub async fn track_marketplace_prs(only: Option<String>) -> Result<Vec<TrackedPr
             }
         }
     }
-    // Only surface PRs the user has a stake in: their own (`mine`) or ones they
-    // may approve (`can_approve`). Others' PRs on a merely-watched repo (no merge
-    // rights) are dropped here so they never reach the "Suivi Marketplace" list —
-    // without approval rights you see only your own requests.
-    out.retain(|pr| pr.mine || pr.can_approve);
-    Ok(out)
+    match mode {
+        // Only surface PRs the user has a stake in: their own (`mine`) or ones
+        // they may merge (`can_approve`). Others' PRs on a merely-watched repo
+        // are dropped here so they never reach the "Suivi Marketplace" list —
+        // without merge rights you see only your own requests.
+        TrackMode::Display => out.retain(|pr| pr.mine || pr.can_approve),
+        TrackMode::ReviewQueue => out.retain(|pr| !pr.mine && pr.can_approve),
+    }
+    out
 }
 
 // ---------- App settings sub-commands ----------

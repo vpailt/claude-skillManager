@@ -88,6 +88,7 @@ const DEFAULT_UI: UiPrefs = {
   notifyInfo: true,
   notifyWarning: true,
   notifyError: true,
+  notifyPrReview: true,
   autoUpdateEnabled: true,
   autoUpdateIntervalHours: 6,
   catalogPollEnabled: true,
@@ -870,6 +871,25 @@ export function SettingsDialog() {
                   }
                 />
                 <span>Activer les notifications natives</span>
+              </label>
+
+              {/* Not greyed out by the switch above: it governs the in-app toast
+                  too, and switching it off stops the background pass itself. */}
+              <label className="flex cursor-pointer items-start gap-3 border-t pt-3">
+                <Switch
+                  className="mt-0.5"
+                  checked={ui.notifyPrReview}
+                  onCheckedChange={(v) => updateUi({ notifyPrReview: v })}
+                />
+                <span>
+                  Me prévenir quand une PR attend ma validation
+                  <span className="block text-xs text-muted-foreground">
+                    Uniquement les PR que vous pouvez fusionner, selon la
+                    protection de branche du repo. Vérifié toutes les 5 minutes
+                    tant que le polling des PR est actif, y compris fenêtre
+                    fermée.
+                  </span>
+                </span>
               </label>
 
               <div className="space-y-2 border-t pt-3">

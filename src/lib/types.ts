@@ -69,6 +69,9 @@ export interface Marketplace {
   plugins: Plugin[];
   owned: boolean;
   editable: boolean;
+  /** The forge user may merge into the source repo's default branch — what
+   *  makes someone a reviewer (every contributor has push rights). */
+  canMerge: boolean;
   remoteBrowseable: boolean;
   installed: boolean;
   lastUpdated: string;
@@ -210,6 +213,9 @@ export interface UiPrefs {
   notifyInfo: boolean;
   notifyWarning: boolean;
   notifyError: boolean;
+  /** Announce a PR newly waiting for your merge (`review_poller.rs`). Governs
+   *  the in-app toast as well as the native one. */
+  notifyPrReview: boolean;
   /** Check GitHub in the background and swap the new binary in place. */
   autoUpdateEnabled: boolean;
   /** Hours between background update checks (floored at 1 by the backend). */
@@ -220,6 +226,17 @@ export interface UiPrefs {
   catalogPollEnabled: boolean;
   /** Minutes between catalogue sweeps (floored at 5 by the backend). */
   catalogPollIntervalMinutes: number;
+}
+
+/** Payload of the backend `pr-review-requested` event (see `review_poller.rs`). */
+export interface PrReviewRequested {
+  prs: TrackedPr[];
+  /** Toast wording, built by the backend so both sides read the same. */
+  title: string;
+  body: string;
+  /** No window was visible: the backend already raised the native toast and
+   *  wrote the entry to the bell's history. Do not announce it again. */
+  announced: boolean;
 }
 
 /** Payload of the backend `pr-status-changed` event (see `pr_poller.rs`). */
@@ -327,8 +344,9 @@ export interface TrackedPr {
   author: string;
   /** True when the PR was opened by the current forge user ("Mes demandes"). */
   mine: boolean;
-  /** Whether the current user may approve this PR ("Demandes à valider").
-   *  Hybrid: branch-protection approvals whitelist when set, else push rights. */
+  /** Whether the current user may merge this PR ("Demandes à valider").
+   *  Gitea: `user_can_merge` of the base branch (merge whitelist included);
+   *  GitHub: push rights. */
   canApprove: boolean;
   /** PR target branch (`base.ref`). */
   baseBranch: string;

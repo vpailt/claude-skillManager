@@ -22,6 +22,7 @@ export const DEFAULT_UI: UiPrefs = {
   notifyInfo: true,
   notifyWarning: true,
   notifyError: true,
+  notifyPrReview: true,
   autoUpdateEnabled: true,
   autoUpdateIntervalHours: 6,
   catalogPollEnabled: true,

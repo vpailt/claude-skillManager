@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
+import { useNavigate } from "react-router-dom";
 import { useNotifications } from "@/stores/notifications";
 import { useTrackingView } from "@/stores/trackingView";
 import { createLogger } from "@/lib/logger";
-import type { PrStatusChange } from "@/lib/types";
+import type { PrReviewRequested, PrStatusChange } from "@/lib/types";
 
 const log = createLogger("pr-polling");
 
@@ -28,11 +29,15 @@ const TRACKED_PRS_MIN_MS = 60_000;
  * - `pr-status-changed` → refresh the dependent queries and raise the in-app
  *   toast. The backend raises the *native* toast instead whenever no window was
  *   visible to show this one, so the two never double up.
+ * - `pr-review-requested` → a PR newly waits for your merge
+ *   (`review_poller.rs`): same split, and the badge's query is refreshed.
  * - a slow timer, alive only while a window is, nudges `["tracked-prs"]`.
  */
 export function usePrPolling() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const push = useNotifications((s) => s.push);
+  const hydrate = useNotifications((s) => s.hydrate);
 
   // React to transitions found by the Rust poller.
   useEffect(() => {
@@ -59,6 +64,36 @@ export function usePrPolling() {
       un.then((fn) => fn());
     };
   }, [qc, push]);
+
+  // PRs newly waiting for this user's merge, found by the Rust review pass.
+  useEffect(() => {
+    const un = listen<PrReviewRequested>("pr-review-requested", (e) => {
+      const { prs, title, body, announced } = e.payload;
+      const refs = prs.map((p) => `${p.repo}#${p.number}`).join(", ");
+      log.info(`${prs.length} PR(s) à valider : ${refs}`);
+      if (announced) {
+        // No window was visible: the backend raised the native toast and wrote
+        // the bell's history. A webview kept alive while hidden still has to
+        // read that entry back, or the bell would miss it until a restart.
+        void hydrate();
+      } else {
+        push(
+          {
+            kind: "info",
+            title,
+            body,
+            onClick: () => navigate("/tracking"),
+          },
+          { native: false }
+        );
+      }
+      // The badge and the dashboard read this query.
+      qc.invalidateQueries({ queryKey: ["tracked-prs"] });
+    });
+    return () => {
+      un.then((fn) => fn());
+    };
+  }, [qc, push, hydrate, navigate]);
 
   // Keep the marketplace PR tracking fresh while the tracking view is open.
   //

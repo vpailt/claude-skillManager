@@ -196,6 +196,11 @@ pub struct Marketplace {
     pub owned: bool,
     #[serde(default)]
     pub editable: bool,
+    /// The token's user may merge into the source repo's default branch
+    /// (`GitHubClient::can_merge`). Unlike `editable`, this is what makes
+    /// someone a reviewer: every contributor has push rights.
+    #[serde(default)]
+    pub can_merge: bool,
     #[serde(default)]
     pub remote_browseable: bool,
     #[serde(default)]

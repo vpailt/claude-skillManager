@@ -31,6 +31,7 @@ pub mod pr_poller;
 pub mod pr_history;
 pub mod properties;
 pub mod registry;
+pub mod review_poller;
 pub mod skill_watch;
 pub mod taskbar;
 pub mod token_export;
@@ -140,6 +141,10 @@ pub fn run() {
             // PR status polling lives in Rust so it keeps running (and keeps
             // raising notifications) when the UI has been released to tray.
             pr_poller::start(app.handle().clone());
+
+            // And the review queue: a reviewer whose app lives in the tray must
+            // still hear about a PR waiting for their merge.
+            review_poller::start(app.handle().clone());
 
             // Same reasoning for the self-updater: it swaps the binary in place
             // in the background, so it must survive the window being released.

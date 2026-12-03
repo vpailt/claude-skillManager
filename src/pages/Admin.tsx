@@ -193,9 +193,9 @@ function TrackingSection() {
     return () => setTrackingActive(false);
   }, [setTrackingActive]);
 
-  // Review rights = push/maintain/admin on a tracked repo (the `editable` flag
-  // from the forge token's permissions). Used only to decide whether to show
-  // the "Demandes à valider" section when its queue is currently empty.
+  // Review rights = merge right on a marketplace's default branch (`canMerge`),
+  // not push rights: every contributor has those. Used only to decide whether
+  // to show the "Demandes à valider" section when its queue is currently empty.
   const appMarketplaces = useApp((s) => s.marketplaces);
 
   const trackedNames = useMemo(
@@ -208,17 +208,17 @@ function TrackingSection() {
 
   const all = tracked.data ?? [];
   // "Mes demandes" = PRs I opened; "Demandes à valider" = others' PRs I can
-  // approve (per the backend's hybrid branch-protection / push-rights check).
+  // merge (Gitea's `user_can_merge` on the base branch).
   const mine = useMemo(() => all.filter((p) => p.mine), [all]);
   const toValidate = useMemo(
     () => all.filter((p) => !p.mine && p.canApprove),
     [all],
   );
   // Show "Demandes à valider" when there is something to review now, or when the
-  // user has approval rights somewhere (so the empty queue is still visible and
+  // user has merge rights somewhere (so the empty queue is still visible and
   // explains itself, rather than the whole section silently vanishing).
   const hasReviewRights = useMemo(
-    () => toValidate.length > 0 || appMarketplaces.some((m) => m.editable),
+    () => toValidate.length > 0 || appMarketplaces.some((m) => m.canMerge),
     [toValidate.length, appMarketplaces],
   );
 
@@ -301,8 +301,8 @@ function TrackingSection() {
               count={toValidate.length}
             >
               <p className="mb-3 text-xs text-muted-foreground">
-                PR ouvertes par d'autres que vous pouvez approuver (selon la
-                règle de protection de branche, sinon vos droits de push).
+                PR ouvertes par d'autres que vous pouvez fusionner (selon la
+                protection de branche du repo).
               </p>
               {toValidate.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
