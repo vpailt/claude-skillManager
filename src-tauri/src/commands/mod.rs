@@ -3029,6 +3029,35 @@ pub async fn skill_sync_list(state: State<'_, SkillWatch>) -> Result<Vec<SkillSt
     Ok(state.states())
 }
 
+/// One skill folder compared against its remote copy, before any PR exists —
+/// what the Changes tab shows the moment a skill is clicked.
+///
+/// Read through the marketplace's client, the same one the sweep used to settle
+/// the badge and the one the draft will write with, so the three agree. On a
+/// blocking thread, like every other forge read made from a command.
+#[tauri::command]
+pub async fn skill_diff(
+    args: crate::skill_diff::SkillDiffArgs,
+) -> Result<crate::skill_diff::SkillDiff> {
+    joined(
+        tauri::async_runtime::spawn_blocking(move || {
+            logged_admin("skill_diff", args.relative_path.clone(), || {
+                let has_remote = args
+                    .plugin_source
+                    .as_ref()
+                    .is_some_and(|s| !s.repo.trim().is_empty());
+                let gh = if has_remote {
+                    Some(client_for_marketplace(&args.marketplace)?)
+                } else {
+                    None
+                };
+                crate::skill_diff::compute(gh.as_ref(), &args)
+            })
+        })
+        .await,
+    )?
+}
+
 // ---------- Usage audit ----------
 
 /// Build the usage-audit report for the `[from, to]` window (ISO datetimes;

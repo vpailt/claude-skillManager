@@ -12,6 +12,7 @@
 // seed the store after a refresh, and follow the live event.
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useApp } from "@/stores/app";
 import { useSkillSync } from "@/stores/skillSync";
@@ -24,6 +25,7 @@ export function useSkillWatch() {
   const marketplaces = useApp((s) => s.marketplaces);
   const setMany = useSkillSync((s) => s.setMany);
   const setOne = useSkillSync((s) => s.setOne);
+  const qc = useQueryClient();
 
   // Re-seed whenever a refresh lands: the sweep just recomputed every status.
   useEffect(() => {
@@ -34,13 +36,16 @@ export function useSkillWatch() {
   }, [marketplaces, setMany]);
 
   // Live updates from the filesystem watcher (optimistic — the next sweep
-  // confirms or corrects them).
+  // confirms or corrects them). A comparison open on that folder is re-read
+  // too: it describes the files on disk, and they just moved. Invalidation is
+  // free when no panel shows that folder — nothing is mounted to refetch.
   useEffect(() => {
     const un = listen<SkillSyncState>("skill-sync-changed", (e) => {
       setOne(e.payload.folder, e.payload.status);
+      void qc.invalidateQueries({ queryKey: ["skill-diff", e.payload.folder] });
     });
     return () => {
       un.then((fn) => fn());
     };
-  }, [setOne]);
+  }, [setOne, qc]);
 }

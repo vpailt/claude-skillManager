@@ -366,6 +366,32 @@ export interface DiffEntry {
   unified: string;
 }
 
+/** Arguments of `skill_diff`: one skill folder against its remote copy. */
+export interface SkillDiffArgs {
+  marketplace: string;
+  /** `null` for a plugin no registry references yet — no remote to compare. */
+  pluginSource: PluginSource | null;
+  /** `Skill.relativePath`, e.g. `skills/sf_ba_flow`. */
+  relativePath: string;
+  /** Local folder; empty or gone for a skill deleted locally. */
+  folder: string;
+}
+
+/** What one skill would change upstream, read before any PR is prepared. */
+export interface SkillDiff {
+  /** `false` only when the plugin has no source repo; a failed read is an
+   *  error, never an empty remote side. */
+  remoteKnown: boolean;
+  repo: string;
+  /** Ref compared against; empty = the repo's default branch. */
+  ref: string;
+  /** Abbreviated commit the ref pointed at. */
+  commit: string;
+  entries: DiffEntry[];
+  /** Files identical on both sides. */
+  unchanged: number;
+}
+
 export interface ConflictEntry {
   prNumber: number;
   title: string;

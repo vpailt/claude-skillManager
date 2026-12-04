@@ -15,6 +15,9 @@ export interface ChangeItem {
   skillName: string;
   /** Folder basename — what the skill is called in the repo. */
   targetName: string;
+  /** Path under the plugin root (`skills/<dossier>`) — what `skill_diff`
+   *  compares against the same path upstream. */
+  relativePath: string;
   status: SkillSyncStatus;
 }
 
@@ -63,6 +66,7 @@ export function buildChangeGroups(
           folder,
           skillName: s.name,
           targetName: basename(folder),
+          relativePath: s.relativePath,
           status,
         });
       }

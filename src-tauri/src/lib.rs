@@ -32,6 +32,7 @@ pub mod pr_history;
 pub mod properties;
 pub mod registry;
 pub mod review_poller;
+pub mod skill_diff;
 pub mod skill_watch;
 pub mod taskbar;
 pub mod token_export;
@@ -264,6 +265,7 @@ pub fn run() {
             restore_archived_skill,
             skill_mark_synced,
             skill_sync_list,
+            skill_diff,
             add_stage_source,
             add_commit,
             add_discard,

@@ -607,6 +607,22 @@ falling through published a release whose entire diff was a version bump.
   author, date and message; `apply_file_ops` cannot serve here, since on GitHub it
   writes one commit per file. The branch ref moves **once, at the end** — a failure
   part-way leaves unreferenced objects GitHub collects on its own, and `main` intact.
+- `skill_diff.rs` — one skill compared against its remote copy **before any
+  draft exists**, behind the Changes tab's viewer and the Skills tab's
+  « Différences ». It reuses the sync watcher's own comparison rather than a new
+  one: the local half is `skill_watch::content_entries` (same exclusions, same
+  `(path, git blob SHA)` pairs), the remote half the plugin's `list_tree` read at
+  its tracked ref, through `client_for_marketplace` — the client the sweep and
+  `prepare_upload_skills` use. That is what makes the diff explain the badge
+  exactly and describe what the PR will write. Changed files are found from the
+  SHAs (`classify`, matched case-insensitively like `skill_key`); only *those*
+  blobs are downloaded, and kept in a small memory cache keyed on their SHA,
+  which is immutable. A failed remote read is an **error**, never an empty
+  listing — the same invariant as the sweep, or every file would read as an
+  addition. No source (a plugin its registry does not list yet) is not a
+  failure: `remoteKnown: false`, everything is an addition. What the preview
+  leaves out is what the draft adds on top: the SKILL.md `version` stamp and the
+  manifest bump.
 - `usage_audit.rs` — transcripts are append-only, so a cache entry records how far
   it parsed plus a hash of the file head; a file that only grew is parsed from
   that offset instead of whole. `line_may_hold_event` skips the JSON parse for the
@@ -967,9 +983,21 @@ are controls, and a control has the opposite requirement to a seam.
   *marketplace's* repo), and the registry draft falls back to the installed
   copy's manifest when the plugin repo does not carry one yet. The app never
   creates a repo on the forge: the user creates it and pastes its URL here.
-- `components/FileDiff.tsx` — per-file diff + the split/unified toggle, used by the
-  Changes tab. It is the only diff renderer left: the single-draft preview dialog
-  went with the Admin "Proposer une amélioration" section.
+  The page is a `ResizableSplit`: the group cards on the left, a viewer on the
+  right. **Clicking a skill shows its diff at once** (`SkillDiffPanel`, fed by
+  `skill_diff`) — the diff used to exist only inside a prepared draft, so
+  reviewing a change meant preparing a PR first. The row's checkbox and the row
+  itself are separate targets: the tick says what goes in the PR, the highlight
+  says what is on screen. « Préparer » adds an « Aperçu de la PR » view (the
+  draft's own entries and body, version stamps included); « Retour » drops
+  *both* kinds of draft, content and registry.
+- `components/FileDiff.tsx` — per-file diff + the split/unified toggle.
+  `DiffBody` is the bare viewer (themed, titled) that both `FileDiff` and
+  `components/SkillDiffPanel.tsx` render; `SkillDiffPanel` is the pre-draft
+  comparison — file tabs with +/- counts, `["skill-diff", folder]` query, which
+  `useSkillWatch` invalidates on `skill-sync-changed` so an open diff follows
+  the edits. It is imported statically by the (lazy) Changes page and through
+  `lazy()` by Skills, which sits in the entry chunk.
 - `components/ResizableSplit.tsx` — wraps `react-resizable-panels` with persistent
   layout via `autoSaveId`. Use it for any two-pane page; never grid `[fixed_px]_1fr`
   again — that broke responsiveness on small windows.

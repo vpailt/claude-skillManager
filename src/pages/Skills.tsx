@@ -7,7 +7,7 @@
 //    fichiers et le détail SKILL.md ;
 //  - panneaux doublons & archivés ;
 //  - filtre des skills par état d'installation (installé / non installé).
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -108,6 +108,10 @@ import type {
 } from "@/lib/types";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// The diff viewer is the heaviest dependency the app ships; this page is in the
+// entry chunk, so it only loads the comparison once a changed skill is opened.
+const SkillDiffPanel = lazy(() => import("@/components/SkillDiffPanel"));
 
 // ---------- Shared labels (mirrors the Plugins tab) ----------
 
@@ -1697,6 +1701,16 @@ function SkillDetailView({
     queryKey: ["file-content", mdPath],
     queryFn: () => api.readTextFile(mdPath as string),
   });
+  const findPlugin = useApp((s) => s.findPlugin);
+  const plugin = findPlugin(entry.marketplaceNameSafe, entry.pluginNameSafe);
+  const watchKey = (entry.watchFolder ?? entry.folder) as string | undefined;
+  // A skill with something to publish opens on what changed: that is the
+  // question its badge raises. Reset per skill, never carried over.
+  const hasChanges = isActionable(status) && !!watchKey;
+  const [tab, setTab] = useState<"diff" | "content">("diff");
+  const [splitView, setSplitView] = useState(true);
+  useEffect(() => setTab("diff"), [watchKey]);
+  const showDiff = hasChanges && tab === "diff";
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className={DETAIL_HEADER}>
@@ -1779,6 +1793,61 @@ function SkillDetailView({
         </div>
       )}
 
+      {hasChanges && (
+        <div
+          role="tablist"
+          aria-label="Vue de la compétence"
+          className="flex items-end gap-1 border-b px-6"
+        >
+          {(
+            [
+              ["diff", "Différences"],
+              ["content", "Contenu"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              onClick={() => setTab(value)}
+              className={cn(
+                "border-b-2 px-2.5 py-2 text-xs font-medium transition-colors",
+                tab === value
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showDiff ? (
+        <div className="min-w-0 flex-1 p-6">
+          <Suspense
+            fallback={
+              <p className="text-sm text-muted-foreground">Chargement…</p>
+            }
+          >
+            <SkillDiffPanel
+              marketplace={entry.marketplaceNameSafe}
+              // A plugin its registry does not list has no upstream copy yet:
+              // everything in it is an addition, as the Changes tab shows it.
+              pluginSource={
+                plugin?.installState === "local_only" ? null : plugin?.source
+              }
+              relativePath={entry.relativePath}
+              folder={watchKey as string}
+              status={status}
+              splitView={splitView}
+              onSplitViewChange={setSplitView}
+            />
+          </Suspense>
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 gap-x-8 gap-y-3 border-b px-6 py-4 text-xs sm:grid-cols-3">
         <MetaItem label="Ajouté par" value={authorLabel(entry, localName)} />
         <MetaItem label="Dernière mise à jour" value={formatDate(mtimeIso)} />
@@ -1831,6 +1900,8 @@ function SkillDetailView({
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

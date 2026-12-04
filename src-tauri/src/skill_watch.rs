@@ -1074,7 +1074,11 @@ fn hash_folder_meta(folder: &Path) -> u64 {
 /// exactly rather than heuristically.
 ///
 /// Reads file bytes, so callers gate it behind [`hash_folder_meta`].
-fn content_entries(folder: &Path) -> Vec<(String, String)> {
+///
+/// Also the local half of `skill_diff`: the diff a user is shown has to be
+/// built from the very listing that raised the badge, or the two could
+/// disagree on which files changed.
+pub(crate) fn content_entries(folder: &Path) -> Vec<(String, String)> {
     let mut entries: Vec<(String, String)> = Vec::new();
     for entry in walk(folder) {
         let Some(rel) = rel_posix(folder, entry.path()) else {

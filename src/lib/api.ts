@@ -30,6 +30,8 @@ import type {
   RepoOutcome,
   Settings,
   SettingsPaths,
+  SkillDiff,
+  SkillDiffArgs,
   SkillSyncState,
   StagedUpdate,
   StoredNotification,
@@ -344,6 +346,9 @@ export const api = {
   /** Re-seed the sync map from the watcher's in-memory state. The statuses are
    *  settled by the refresh sweep in Rust, not by this call. */
   skillSyncList: () => invoke<SkillSyncState[]>("skill_sync_list"),
+  /** One skill folder against its remote copy, before any PR is prepared.
+   *  Only the files whose content differs are downloaded. */
+  skillDiff: (args: SkillDiffArgs) => invoke<SkillDiff>("skill_diff", { args }),
 
   // --- parcours d'ajout unifié (plugin / skill) ---
   /** Matérialise une source (dossier local ou dépôt distant) dans le dossier de

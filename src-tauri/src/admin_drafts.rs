@@ -222,7 +222,7 @@ fn repo_for(marketplace: &str) -> Result<(String, String)> {
     Ok((repo, branch))
 }
 
-fn diff_entry_modify(path: &str, old: &str, new: &str) -> DiffEntry {
+pub(crate) fn diff_entry_modify(path: &str, old: &str, new: &str) -> DiffEntry {
     DiffEntry {
         path: path.to_string(),
         action: "modify".to_string(),
@@ -232,7 +232,7 @@ fn diff_entry_modify(path: &str, old: &str, new: &str) -> DiffEntry {
     }
 }
 
-fn diff_entry_add(path: &str, new: &str) -> DiffEntry {
+pub(crate) fn diff_entry_add(path: &str, new: &str) -> DiffEntry {
     DiffEntry {
         path: path.to_string(),
         action: "add".to_string(),
@@ -242,7 +242,7 @@ fn diff_entry_add(path: &str, new: &str) -> DiffEntry {
     }
 }
 
-fn diff_entry_delete(path: &str, old: &str) -> DiffEntry {
+pub(crate) fn diff_entry_delete(path: &str, old: &str) -> DiffEntry {
     DiffEntry {
         path: path.to_string(),
         action: "delete".to_string(),
